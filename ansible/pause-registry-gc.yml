@@ -1,0 +1,11 @@
+---
+- name: Pause the existing Docker Registry GC schedule
+  hosts: "{{ target_hosts | default('all') }}"
+  gather_facts: false
+
+  tasks:
+    - name: Remove the weekly Registry GC entry from root's crontab
+      ansible.builtin.cron:
+        name: "Docker Registry Weekly GC"
+        user: root
+        state: absent
