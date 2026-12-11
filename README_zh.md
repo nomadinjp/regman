@@ -60,10 +60,9 @@ go build -o regman
 
 ---
 
-## 🛠️ 服务器端维护 (重要)
+## 服务器端删除与空间回收
 
-### 1. 开启删除功能
-默认情况下，Docker Registry 禁用删除操作。请在服务器的 `compose.yml` 中添加：
+在 Registry 的 Compose 服务上启用标签删除。
 
 ```yaml
 services:
@@ -72,23 +71,7 @@ services:
       REGISTRY_STORAGE_DELETE_ENABLED: "true"
 ```
 
-### 2. 垃圾回收与索引清理
-执行 `rm` 命令仅删除了逻辑引用。要释放磁盘空间并从 `ls` 列表中移除已删空的仓库名，需要运行维护脚本。
-
-我们在 `ansible/` 目录下提供了一个通用自动化方案：
-
-**部署维护任务：**
-```bash
-ansible-playbook ansible/setup-registry-gc.yml \
-  -e "target_hosts=your-registry-server" \
-  -e "registry_project_path=/path/to/registry/compose" \
-  -e "registry_storage_path=/path/to/registry/data"
-```
-
-**变量说明：**
-- `target_hosts`: 你主机清单中的主机组 (默认: `all`)。
-- `registry_project_path`: 包含 `compose.yml` 的远程目录 (默认: `/root/registry`)。
-- `registry_storage_path`: 宿主机上 Registry 存储的根目录 (默认: `/data/registry`)。
+移除最后一个标签后，释放磁盘空间需要运行服务器端垃圾回收（GC）。仓库附带的 Ansible 方案适用于单实例 Registry 3，默认每周日 03:00 回收无标签 manifest。GC 和 dry-run 均会暂时停止 Registry。部署、暂停和恢复步骤见 [Registry GC 手册](docs/registry-gc.md)。
 
 ## 🏗️ 项目结构
 

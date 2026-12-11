@@ -60,10 +60,9 @@ Configure `regman` using the following (ordered by priority):
 
 ---
 
-## 🛠️ Server-side Maintenance (Critical)
+## Server-side deletion and storage reclamation
 
-### 1. Enable Deletion
-By default, Docker Registry disables deletion. Update your server's `compose.yml`:
+Enable deletion on the Registry service in your Compose file.
 
 ```yaml
 services:
@@ -72,23 +71,7 @@ services:
       REGISTRY_STORAGE_DELETE_ENABLED: "true"
 ```
 
-### 2. GC & Index Cleanup
-Executing `rm` only removes logical references. To free up disk space and remove empty repository names from the `ls` list, a maintenance script is required.
-
-An automated solution is provided in the `ansible/` directory:
-
-**Deploy the maintenance job:**
-```bash
-ansible-playbook ansible/setup-registry-gc.yml \
-  -e "target_hosts=your-registry-server" \
-  -e "registry_project_path=/path/to/registry/compose" \
-  -e "registry_storage_path=/path/to/registry/data"
-```
-
-**Variables:**
-- `target_hosts`: The host group in your inventory (default: `all`).
-- `registry_project_path`: Directory containing your `compose.yml` (default: `/root/registry`).
-- `registry_storage_path`: Root directory of registry storage on the host (default: `/data/registry`).
+After the last tag is removed, reclaiming disk space requires server-side garbage collection (GC). The included Ansible playbook supports a single Registry 3 instance and defaults to collecting untagged manifests on Sundays at 03:00, server time. Both GC and dry runs temporarily stop the Registry. Deployment, scheduling and recovery are covered in the [Registry GC guide (Chinese)](docs/registry-gc.md).
 
 ## 🏗️ Project Structure
 

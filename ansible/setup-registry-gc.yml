@@ -5,50 +5,48 @@
 
   vars:
     registry_project_path: "/root/registry"
-    registry_storage_path: "/data/registry"
+    registry_compose_file: "compose.yml"
+    registry_service: "registry"
+    registry_gc_config_path: "/etc/distribution/config.yml"
+    registry_gc_schedule_enabled: true
+    registry_gc_delete_untagged: true
     cron_hour: "3"
     cron_minute: "0"
     cron_weekday: "0"
 
   tasks:
-    - name: Ensure registry GC script is deployed
-      ansible.builtin.copy:
+    - name: Check the Registry Compose file
+      ansible.builtin.stat:
+        path: "{{ [registry_project_path, registry_compose_file] | path_join }}"
+      register: registry_compose_stat
+
+    - name: Validate the deployment configuration
+      ansible.builtin.assert:
+        that:
+          - registry_project_path.startswith('/')
+          - "'%' not in registry_project_path"
+          - registry_project_path is not search('[\r\n]')
+          - registry_compose_stat.stat.isreg | default(false)
+        fail_msg: "Set registry_project_path and registry_compose_file to the existing Registry deployment."
+
+    - name: Deploy the Registry 3 GC script
+      ansible.builtin.template:
+        src: templates/registry-gc.sh.j2
         dest: "{{ [registry_project_path, 'registry-gc.sh'] | path_join }}"
         owner: root
         mode: '0755'
-        content: |
-          #!/bin/bash
-          # Docker Registry Garbage Collection & Index Cleanup Script
-          set -e
-          cd "$(dirname "$0")"
+        validate: /bin/bash -n %s
 
-          echo "--- [$(date)] Phase 1: Cleaning unreferenced Blobs ---"
-          docker compose exec -T registry bin/registry garbage-collect /etc/docker/registry/config.yml
-
-          echo "--- [$(date)] Phase 2: Cleaning empty Repository Index ---"
-          REPO_BASE="{{ registry_storage_path }}/docker/registry/v2/repositories"
-
-          if [ -d "$REPO_BASE" ]; then
-              find "$REPO_BASE" -type d -name "_manifests" | while read -r m_path; do
-                  tags_path="$m_path/tags"
-                  if [ ! -d "$tags_path" ] || [ -z "$(ls -A "$tags_path" 2>/dev/null)" ]; then
-                      repo_dir=$(dirname "$m_path")
-                      echo "Removing empty repository index: $repo_dir"
-                      rm -rf "$repo_dir"
-                  fi
-              done
-              find "$REPO_BASE" -mindepth 1 -type d -empty -delete
-          else
-              echo "Warning: Repository base path $REPO_BASE not found on host."
-          fi
-          echo "--- [$(date)] Maintenance Finished ---"
-
-    - name: Register weekly garbage collection cron job
+    - name: Manage the weekly garbage collection cron job
       ansible.builtin.cron:
         name: "Docker Registry Weekly GC"
         minute: "{{ cron_minute }}"
         hour: "{{ cron_hour }}"
         weekday: "{{ cron_weekday }}"
         user: root
-        job: "{{ [registry_project_path, 'registry-gc.sh'] | path_join }} >> {{ [registry_project_path, 'gc.log'] | path_join }} 2>&1"
+        job: >-
+          {{ [registry_project_path, 'registry-gc.sh'] | path_join | quote }}
+          >> {{ [registry_project_path, 'gc.log'] | path_join | quote }} 2>&1
+        disabled: "{{ not (registry_gc_schedule_enabled | bool) }}"
+        backup: true
         state: present

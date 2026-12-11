@@ -1,0 +1,54 @@
+#!/bin/bash
+# Managed by Ansible. Stop Registry, collect garbage, then start it again.
+set -euo pipefail
+umask 077
+export PATH="${PATH:-/usr/bin:/bin}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin"
+
+cd {{ registry_project_path | quote }}
+compose=(docker compose -f {{ registry_compose_file | quote }})
+service={{ registry_service | quote }}
+options=({% if registry_gc_delete_untagged | bool %}--delete-untagged{% endif %})
+for argument in "$@"; do
+    case "$argument" in
+        --dry-run|--delete-untagged) options+=("$argument") ;;
+        *) echo "Usage: $0 [--dry-run] [--delete-untagged]" >&2; exit 2 ;;
+    esac
+done
+
+command -v flock >/dev/null
+exec 9>.registry-gc.lock
+flock -n 9 || exit 0
+
+"${compose[@]}" config --quiet
+container=$("${compose[@]}" ps --all --quiet "$service")
+if [[ -z "$container" || "$container" == *$'\n'* ]] ||
+    [[ "$(docker inspect --format '{% raw %}{{.State.Running}}{% endraw %}' "$container")" != true ]]; then
+    echo "Expected one running Registry container; nothing changed." >&2
+    exit 1
+fi
+gc_container="regman-gc-${container:0:12}"
+remaining=$(docker container ls --all --quiet --filter "name=^/${gc_container}$")
+if [[ -n "$remaining" ]]; then
+    echo "Inspect the previous GC container before retrying: $gc_container" >&2
+    exit 1
+fi
+
+echo "[$(date -Is)] Stopping Registry for GC (including dry-run)."
+"${compose[@]}" stop --timeout 30 "$service"
+if [[ "$(docker inspect --format '{% raw %}{{.State.Running}}{% endraw %}' "$container")" != false ]]; then
+    echo "Registry has not stopped; refusing to run GC." >&2
+    exit 1
+fi
+result=0
+"${compose[@]}" run --rm --no-deps --pull never --name "$gc_container" \
+    -T --entrypoint /bin/registry "$service" garbage-collect "${options[@]}" \
+    {{ registry_gc_config_path | quote }} || result=$?
+
+remaining=$(docker container ls --all --quiet --filter "name=^/${gc_container}$")
+if [[ -n "$remaining" ]]; then
+    echo "GC container still exists; leave Registry stopped and inspect: $gc_container" >&2
+    exit 1
+fi
+"${compose[@]}" start "$service"
+echo "[$(date -Is)] Registry start completed; GC exit code: $result"
+exit "$result"
