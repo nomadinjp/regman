@@ -458,10 +458,30 @@ bind("dialog", "close", () => {
   mode = "";
 });
 async function init() {
+  const token = new URLSearchParams(location.hash.slice(1)).get("login");
+  if (token !== null)
+    history.replaceState(null, "", location.pathname + location.search);
   const session = await api("session");
   el("endpoint").textContent = session.registry;
   el("loginHost").textContent = session.registry;
-  if (session.authenticated) await openWorkspace();
+  show("credentials", !session.local);
+  show("localLogin", session.local);
+  if (session.local && token !== null) {
+    try {
+      await api("local-login", { token });
+    } catch (error) {
+      if (!session.authenticated) {
+        enterLogin();
+        notice(error.message);
+        return;
+      }
+    }
+    await openWorkspace();
+  } else if (session.authenticated) await openWorkspace();
   else enterLogin();
 }
-init().catch((err) => notice(err.message));
+function initialize() {
+  init().catch((err) => notice(err.message));
+}
+window.addEventListener("hashchange", initialize);
+initialize();

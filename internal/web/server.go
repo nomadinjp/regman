@@ -3,10 +3,12 @@ package web
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -23,7 +25,20 @@ var assets embed.FS
 const cookieName = "regman_session"
 const sessionLifetime = 8 * time.Hour
 
+type localLogin struct {
+	client   *registry.Client
+	host     string
+	terminal io.Writer
+	token    string // guarded by server.mu after startup
+}
+
+func (l *localLogin) issueLink() {
+	l.token = id()
+	fmt.Fprintf(l.terminal, "One-time sign-in link: http://%s/#login=%s\n", l.host, l.token)
+}
+
 type server struct {
+	local    *localLogin
 	endpoint registry.Endpoint
 	ctx      context.Context
 	mu       sync.Mutex
@@ -41,13 +56,27 @@ type session struct {
 	stopJob context.CancelFunc
 }
 
+func NewLocal(ctx context.Context, client *registry.Client, host string, terminal io.Writer) http.Handler {
+	local := &localLogin{client: client, host: host, terminal: terminal}
+	local.issueLink()
+	return newServer(ctx, client.Endpoint, local)
+}
+
 func New(ctx context.Context, endpoint registry.Endpoint) http.Handler {
-	s := &server{ctx: ctx, endpoint: endpoint, sessions: make(map[string]*session)}
+	return newServer(ctx, endpoint, nil)
+}
+
+func newServer(ctx context.Context, endpoint registry.Endpoint, local *localLogin) http.Handler {
+	s := &server{ctx: ctx, endpoint: endpoint, local: local, sessions: make(map[string]*session)}
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(assets, "static")
 	mux.Handle("GET /", http.FileServerFS(static))
 	mux.HandleFunc("GET /api/session", s.status)
-	mux.HandleFunc("POST /api/login", s.login)
+	if local != nil {
+		mux.HandleFunc("POST /api/local-login", s.exchangeLink)
+	} else {
+		mux.HandleFunc("POST /api/login", s.login)
+	}
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/list", s.auth(s.list))
 	mux.HandleFunc("GET /api/metadata", s.auth(s.metadata))
@@ -59,6 +88,10 @@ func New(ctx context.Context, endpoint registry.Endpoint) http.Handler {
 	go s.reap()
 	protected := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if local != nil && r.Host != local.host {
+			fail(w, http.StatusForbidden, "请使用终端输出的本机地址")
+			return
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
@@ -161,7 +194,7 @@ func (s *server) auth(next func(http.ResponseWriter, *http.Request, *session)) h
 }
 
 func (s *server) status(w http.ResponseWriter, r *http.Request) {
-	respond(w, 200, map[string]any{"registry": s.endpoint.String(), "authenticated": s.current(r) != nil})
+	respond(w, 200, map[string]any{"registry": s.endpoint.String(), "authenticated": s.current(r) != nil, "local": s.local != nil})
 }
 
 func (s *server) forget(r *http.Request) {
@@ -197,18 +230,40 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.startSession(w, r, c)
+}
+
+func (s *server) exchangeLink(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Token string }
+	if !decode(w, r, &in) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if subtle.ConstantTimeCompare([]byte(in.Token), []byte(s.local.token)) != 1 {
+		fail(w, http.StatusForbidden, "链接无效或已使用，请打开终端中的最新链接")
+		return
+	}
+	if s.startSession(w, r, s.local.client) {
+		s.local.issueLink()
+	}
+}
+
+// Caller holds s.mu so exchanging a link and rotating it is atomic.
+func (s *server) startSession(w http.ResponseWriter, r *http.Request, c *registry.Client) bool {
 	now := time.Now()
 	s.expire(now)
 	s.forget(r)
 	if len(s.sessions) >= 64 {
 		fail(w, 503, "会话已满，请稍后重试")
-		return
+		return false
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	key := id()
 	s.sessions[key] = &session{client: c, ctx: ctx, cancel: cancel, expires: now.Add(sessionLifetime)}
 	http.SetCookie(w, sessionCookie(r, key, int(sessionLifetime.Seconds())))
 	respond(w, 200, true)
+	return true
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {

@@ -4,15 +4,23 @@
 
 Regman is a single Go binary with a Web UI and CLI for managing private registries. It removes tags by name on Distribution 3 and has been tested with 3.1.2. Other tags pointing to the same digest remain available.
 
-## Web UI
+## Local quick start
 
-Build with Go 1.25.6 or later using `go build -o regman .`.
+Build from the source directory with Go 1.25.6 or later. Replace the example hostname with your Registry address. If Docker is already signed in to that Registry, skip the login step.
 
 ```bash
+go build -o regman .
+docker login registry.example.com
 ./regman serve --registry https://registry.example.com
 ```
 
-Open `http://127.0.0.1:8080` and sign in with a Registry account.
+Open the one-time link printed in the terminal. The default mode, `--auth local`, listens on a loopback address (by default `127.0.0.1:8080`) and uses the same credentials as `regman ls`. To start it with just `./regman serve` next time, save the address in `~/.regman.yaml`.
+
+```yaml
+registry: https://registry.example.com
+```
+
+An HttpOnly cookie keeps your browser signed in for eight hours, including after closing and reopening it. Signing out revokes the session and clears its cookie. Your Docker credentials remain available. Each time a link is used, the terminal prints a new one for the next sign-in. After restarting the service, use the link printed by the new process.
 
 ## Clean up tags in the browser
 
@@ -20,6 +28,16 @@ Open `http://127.0.0.1:8080` and sign in with a Registry account.
 2. **Filter and select tags.** Each row lists platforms below the tag and shows one creation time in your local timezone. Multi-platform tags use the index timestamp when available, then fall back to the first identified platform image. Select individual tags, the current page, or all matches, up to 500 tags from one repository per batch.
 3. **Preview and confirm.** The preview lists each tag and its digest and is valid for five minutes. Regman rechecks each digest before deletion and skips tags that moved. A concurrent push can still occur between the check and deletion.
 4. **Review results.** Reopen the most recent job in the same session to see individual outcomes, cancel remaining work, or preview failed or unconfirmed items again.
+
+## Remote access
+
+For a VPS or HTTPS reverse proxy, select the Registry login form.
+
+```bash
+./regman serve --auth web --registry https://registry.example.com
+```
+
+Point the HTTPS proxy at `127.0.0.1:8080` and preserve the original `Host` header. Use `--listen` to change the listen address. Each browser submits its own Registry credentials, which the service keeps in session memory. Configure the upstream Registry to require authentication to read its catalog so that the catalog request verifies the password.
 
 ## CLI and configuration
 
@@ -40,7 +58,7 @@ Command-line flags take precedence over environment variables, followed by the c
 | `--pass` | `REGMAN_PASS` | `pass` |
 | `--insecure` | `REGMAN_INSECURE` | `insecure` |
 
-CLI commands use configured Registry credentials first. When both username and password are omitted, they use the Docker keychain. Registry addresses accept an explicit `https://` or `http://` scheme. Enabling `--insecure` skips upstream TLS certificate verification.
+CLI commands and local sign-in use configured Registry credentials first. When both username and password are omitted, they use the Docker keychain. Registry addresses accept an explicit `https://` or `http://` scheme. Enabling `--insecure` skips upstream TLS certificate verification.
 
 ## Server-side deletion and storage reclamation
 

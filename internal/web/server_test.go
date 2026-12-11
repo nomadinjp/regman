@@ -213,3 +213,58 @@ func TestCancelStopsRemainingItems(t *testing.T) {
 		t.Fatalf("cancel response %d, job %+v", w.Code, b)
 	}
 }
+
+func TestLocalLinkSingleUse(t *testing.T) {
+	e, err := registry.Parse("registry.example", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const host = "127.0.0.1:8080"
+	var terminal strings.Builder
+	h := NewLocal(t.Context(), e.Login("user", "pass"), host, &terminal)
+	extract := func(line string) string {
+		_, token, ok := strings.Cut(strings.TrimSpace(line), "#login=")
+		if !ok || token == "" {
+			t.Fatal("missing terminal link")
+		}
+		return token
+	}
+	token := extract(terminal.String())
+	terminal.Reset()
+	call := func(host, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "http://"+host+"/api/local-login", strings.NewReader(fmt.Sprintf(`{"token":%q}`, token)))
+		req.Header.Set("X-Regman-Request", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	if call("example.com", token).Code != 403 || call(host, "").Code != 403 {
+		t.Fatal("invalid exchange accepted")
+	}
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { results <- call(host, token) }()
+	}
+	var accepted, denied int
+	for range 2 {
+		w := <-results
+		switch w.Code {
+		case 200:
+			accepted++
+			if len(w.Result().Cookies()) != 1 || !w.Result().Cookies()[0].HttpOnly {
+				t.Fatal("missing session cookie")
+			}
+		case 403:
+			denied++
+		default:
+			t.Fatalf("unexpected status %d", w.Code)
+		}
+	}
+	if accepted != 1 || denied != 1 {
+		t.Fatal("link must succeed exactly once")
+	}
+	next := extract(terminal.String())
+	if next == token || call(host, next).Code != 200 {
+		t.Fatal("replacement link did not work")
+	}
+}

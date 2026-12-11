@@ -4,15 +4,23 @@
 
 Regman 用一个 Go 二进制文件提供私有 Registry 的 Web 管理界面和脚本命令。支持在 Distribution 3 上按标签清理镜像，已在 3.1.2 上验证。删除一个标签后，指向同一 digest 的其他标签仍可拉取。
 
-## Web 界面
+## 本机快速开始
 
-在源码目录使用 Go 1.25.6 或更高版本运行 `go build -o regman .`。
+在源码目录使用 Go 1.25.6 或更高版本构建。将示例域名换成你的 Registry 地址。如果已经用 Docker 登录过该 Registry，可以跳过登录步骤。
 
 ```bash
+go build -o regman .
+docker login registry.example.com
 ./regman serve --registry https://registry.example.com
 ```
 
-打开 `http://127.0.0.1:8080`，使用 Registry 账号登录。
+打开终端打印的一次性链接。默认模式 `--auth local` 仅监听回环地址，默认地址为 `127.0.0.1:8080`。它复用与 `regman ls` 相同的凭据。要让以后启动时只需输入 `./regman serve`，在 `~/.regman.yaml` 中保存地址即可。
+
+```yaml
+registry: https://registry.example.com
+```
+
+浏览器通过 HttpOnly Cookie 保持登录 8 小时，期间关闭再打开浏览器仍可继续使用。点击右上角「退出登录」会撤销该会话并清除 Cookie。本机 Docker 凭据继续有效。每次使用链接后，终端都会打印下一次登录可用的新链接；重启服务后请使用新进程打印的链接。
 
 ## 在网页中清理标签
 
@@ -20,6 +28,16 @@ Regman 用一个 Go 二进制文件提供私有 Registry 的 Web 管理界面和
 2. **筛选并勾选。** 标签名下方显示平台，每行显示一个浏览器本地时区的创建时间。多平台镜像优先采用索引的创建时间，缺少时取第一个可识别平台的镜像时间。可以勾选单项、当前页或全部匹配项，每批限同一仓库内的 500 个标签。
 3. **预览并确认。** 预览列出标签及其 digest，有效期为 5 分钟。执行前会逐项复查，跳过已指向其他镜像的标签。复查与删除是两个请求，其间仍可能发生并发推送。
 4. **查看结果。** 在当前会话中可以重新打开最近的删除任务，查看逐项结果、取消剩余操作，或重新预览失败和待核查的项目。
+
+## 远程访问
+
+部署在 VPS 或 HTTPS 反向代理后时，启用网页登录模式。
+
+```bash
+./regman serve --auth web --registry https://registry.example.com
+```
+
+让 HTTPS 反向代理转发到 `127.0.0.1:8080` 并保留原始 `Host` 请求头。可用 `--listen` 调整监听地址。每个浏览器使用自己提交的 Registry 凭据，服务将凭据保存在会话内存中。上游应要求认证才能读取仓库目录，否则目录查询无法验证密码。
 
 ## CLI 与配置
 
@@ -40,7 +58,7 @@ Regman 用一个 Go 二进制文件提供私有 Registry 的 Web 管理界面和
 | `--pass` | `REGMAN_PASS` | `pass` |
 | `--insecure` | `REGMAN_INSECURE` | `insecure` |
 
-CLI 优先使用配置的账号密码，两者均省略时读取 Docker 凭据。Registry 地址支持显式的 `https://` 或 `http://`。启用 `--insecure` 会跳过上游 TLS 证书验证。
+CLI 和本机登录模式优先使用配置的账号密码，两者均省略时读取 Docker 凭据。Registry 地址支持显式的 `https://` 或 `http://`。启用 `--insecure` 会跳过上游 TLS 证书验证。
 
 ## 服务器端删除与空间回收
 
