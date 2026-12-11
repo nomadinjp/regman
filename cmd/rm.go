@@ -1,74 +1,41 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
-	"os"
 	"strings"
 
-	"github.com/google/go-containerregistry/pkg/name"
-	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
+
+	"regman/internal/registry"
 )
 
-var rmCmd = &cobra.Command{
-	Args:  cobra.ExactArgs(1),
-	Use:   "rm <image_name>[:tag]",
-	Short: "Delete a specific tag or image by digest",
-	Run: func(cmd *cobra.Command, args []string) {
-		imageName := args[0]
-		
-		regURL := viper.GetString("registry")
-		if regURL == "" {
-			fmt.Fprintf(os.Stderr, "Error: registry URL is required\n")
-			os.Exit(1)
-		}
-
-		// If tag is missing, assume latest
-		fullImageName := regURL + "/" + imageName
-		if !strings.Contains(imageName, ":") && !strings.Contains(imageName, "@") {
-			fullImageName += ":latest"
-		}
-
-		opts := []name.Option{}
-		if viper.GetBool("insecure") {
-			opts = append(opts, name.Insecure)
-		}
-
-		ref, err := name.ParseReference(fullImageName, opts...)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error parsing reference: %v\n", err)
-			os.Exit(1)
-		}
-
-		// Get Digest
-		img, err := remote.Head(ref, getOptions()...)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error getting digest: %v\n", err)
-			os.Exit(1)
-		}
-		
-		digest := img.Digest.String()
-		fmt.Printf("Found digest: %s for %s\n", digest, ref.String())
-
-		// To Delete, we MUST use digest reference
-		repo := ref.Context()
-		deleteRef, err := name.NewDigest(repo.String() + "@" + digest)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error creating digest reference: %v\n", err)
-			os.Exit(1)
-		}
-
-		fmt.Printf("Deleting %s...\n", deleteRef.String())
-		if err := remote.Delete(deleteRef, getOptions()...); err != nil {
-			fmt.Fprintf(os.Stderr, "Error deleting image: %v\n", err)
-			os.Exit(1)
-		}
-
-		fmt.Println("Successfully deleted.")
-	},
-}
-
 func init() {
-	rootCmd.AddCommand(rmCmd)
+	rootCmd.AddCommand(&cobra.Command{
+		Use:   "rm <repository>:<tag>",
+		Short: "Remove one explicit tag (Registry 3)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			repo, tag, ok := strings.Cut(args[0], ":")
+			_, digestErr := v1.NewHash(args[0])
+			if digestErr == nil || !ok || !registry.ValidRepo(repo) || !registry.ValidTag(tag) {
+				return errors.New("use an explicit repository:tag")
+			}
+			c, err := cliClient()
+			if err != nil {
+				return err
+			}
+			removed, err := c.RemoveTag(cmd.Context(), repo, tag)
+			if err != nil {
+				return err
+			}
+			if removed {
+				fmt.Fprintln(cmd.OutOrStdout(), "Removed tag", args[0])
+			} else {
+				fmt.Fprintln(cmd.OutOrStdout(), "Tag already absent:", args[0])
+			}
+			return nil
+		},
+	})
 }

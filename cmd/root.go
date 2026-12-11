@@ -1,17 +1,12 @@
 package cmd
 
 import (
-	"crypto/tls"
-	"fmt"
-	"net/http"
 	"os"
-	"strings"
 
-	"github.com/google/go-containerregistry/pkg/authn"
-	"github.com/google/go-containerregistry/pkg/name"
-	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+
+	"regman/internal/registry"
 )
 
 var (
@@ -20,10 +15,12 @@ var (
 )
 
 var rootCmd = &cobra.Command{
-	Use:     "regman",
-	Short:   "A simple Docker Registry manager",
-	Long:    "A tool for managing private Docker registries. Configurable via flags, ENV, or config file (~/.regman.yaml).",
-	Version: Version,
+	Use:           "regman",
+	Short:         "A simple Docker Registry manager",
+	Long:          "A tool for managing private Docker registries. Configurable via flags, ENV, or config file (~/.regman.yaml).",
+	Version:       Version,
+	SilenceErrors: true,
+	SilenceUsage:  true,
 }
 
 func Execute() error {
@@ -67,50 +64,14 @@ func initConfig() {
 	}
 }
 
-func getOptions() []remote.Option {
-	var options []remote.Option
-
-	// Authentication priority: 
-	// 1. Explicit Flags/Viper
-	// 2. Default Keychain (Docker login)
-	user := viper.GetString("user")
-	pass := viper.GetString("pass")
-
-	if user != "" || pass != "" {
-		auth := &authn.Basic{
-			Username: user,
-			Password: pass,
-		}
-		options = append(options, remote.WithAuth(auth))
-	} else {
-		// Fallback to Docker's credentials (~/.docker/config.json)
-		options = append(options, remote.WithAuthFromKeychain(authn.DefaultKeychain))
-	}
-
-	// Insecure Transport
-	if viper.GetBool("insecure") {
-		tr := &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-		}
-		options = append(options, remote.WithTransport(tr))
-	}
-
-	return options
+func endpoint() (registry.Endpoint, error) {
+	return registry.Parse(viper.GetString("registry"), viper.GetBool("insecure"))
 }
 
-func getRegistry() (name.Registry, error) {
-	regURL := viper.GetString("registry")
-	if regURL == "" {
-		return name.Registry{}, fmt.Errorf("registry URL is required (via --registry, REGMAN_REGISTRY env, or config file)")
+func cliClient() (*registry.Client, error) {
+	e, err := endpoint()
+	if err != nil {
+		return nil, err
 	}
-
-	// Clean protocol if present (name.NewRegistry expects domain)
-	regURL = strings.TrimPrefix(regURL, "https://")
-	regURL = strings.TrimPrefix(regURL, "http://")
-
-	opts := []name.Option{}
-	if viper.GetBool("insecure") {
-		opts = append(opts, name.Insecure)
-	}
-	return name.NewRegistry(regURL, opts...)
+	return e.CLI(viper.GetString("user"), viper.GetString("pass"))
 }

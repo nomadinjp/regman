@@ -1,64 +1,31 @@
-# Regman (Registry Manager) 🐳
+# Regman
 
-`regman` is a lightweight, Go-based CLI tool designed to manage Docker V2 private registries. It enables you to list repositories, query tags, and perform deep image deletions (including cleanup of backend storage indexes).
+[中文](README_zh.md)
 
-## ✨ Features
+Regman is a single Go binary with a CLI for managing private registries. It removes tags by name on Distribution 3 and has been tested with 3.1.2. Other tags pointing to the same digest remain available.
 
-- **Multi-layered Configuration**: Supports command-line flags, environment variables (`REGMAN_*`), and a config file (`~/.regman.yaml`).
-- **Smart Authentication**:
-  - Supports Basic Auth (username/password).
-  - **Automatic Docker Credentials Integration**: If no credentials are provided, it automatically reads login info from `~/.docker/config.json`.
-- **Compliant Deletion**: Follows the Docker Registry V2 API strictly by retrieving the Manifest Digest before executing the DELETE request.
-- **Automated Maintenance**: Includes a generalized Ansible Playbook for server-side Garbage Collection (GC) and empty index cleanup.
+Build with Go 1.25.6 or later using `go build -o regman .`.
 
-## 🚀 Installation
+## CLI and configuration
 
-Ensure you have Go 1.21+ installed:
-
-```bash
-git clone <your-repo-url>
-cd regman
-go build -o regman
-```
-
-## ⚙️ Configuration
-
-Configure `regman` using the following (ordered by priority):
-
-1. **CLI Flags**: `--registry`, `--user`, `--pass`, `--insecure`
-2. **Environment Variables**:
-   ```bash
-   export REGMAN_REGISTRY="my-registry.com"
-   export REGMAN_USER="admin"
-   export REGMAN_PASS="password"
-   ```
-3. **Config File** (`~/.regman.yaml`):
-   ```yaml
-   registry: "my-registry.com"
-   user: "admin"
-   pass: "password"
-   insecure: true
-   ```
-
-## 📖 Usage
-
-### List all repositories
 ```bash
 ./regman ls
+./regman tags team/app
+./regman rm team/app:build-1042
 ```
 
-### List all tags for an image
-```bash
-./regman tags my-app
-```
+`ls` and `tags` print one name per line. `rm` requires an explicit `repository:tag`. It exits successfully when it removes the tag or the Registry confirms the tag is already absent. Invalid input, permission errors and failed requests return a nonzero exit code.
 
-### Delete a specific image/tag
-*Note: Deletion must be enabled on the server side.*
-```bash
-./regman rm my-app:v1.0.1
-```
+Command-line flags take precedence over environment variables, followed by the configuration file. The default file is `~/.regman.yaml`. Use `--config` to select another file.
 
----
+| Flag | Environment variable | Config key |
+| --- | --- | --- |
+| `--registry` | `REGMAN_REGISTRY` | `registry` |
+| `--user` | `REGMAN_USER` | `user` |
+| `--pass` | `REGMAN_PASS` | `pass` |
+| `--insecure` | `REGMAN_INSECURE` | `insecure` |
+
+CLI commands use configured Registry credentials first. When both username and password are omitted, they use the Docker keychain. Registry addresses accept an explicit `https://` or `http://` scheme. Enabling `--insecure` skips upstream TLS certificate verification.
 
 ## Server-side deletion and storage reclamation
 
@@ -73,17 +40,6 @@ services:
 
 After the last tag is removed, reclaiming disk space requires server-side garbage collection (GC). The included Ansible playbook supports a single Registry 3 instance and defaults to collecting untagged manifests on Sundays at 03:00, server time. Both GC and dry runs temporarily stop the Registry. Deployment, scheduling and recovery are covered in the [Registry GC guide (Chinese)](docs/registry-gc.md).
 
-## 🏗️ Project Structure
+## License
 
-```text
-/regman
-  /cmd          # Cobra command implementations (ls, tags, rm, root)
-  /ansible      # Automation maintenance tools (Playbook)
-  main.go       # Program entry point
-  design.md     # Design specification
-  go.mod        # Dependency management
-```
-
-## 📄 License
-
-MIT License
+MIT License.

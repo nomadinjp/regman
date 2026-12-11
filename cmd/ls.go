@@ -1,37 +1,37 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
-	"os"
 
-	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/spf13/cobra"
 )
 
-var lsCmd = &cobra.Command{
-	Use:   "ls",
-	Short: "List repositories",
-	Run: func(cmd *cobra.Command, args []string) {
-		reg, err := getRegistry()
+func list(cmd *cobra.Command, repo string) error {
+	c, err := cliClient()
+	if err != nil {
+		return err
+	}
+	cursor := ""
+	for {
+		page, err := c.List(cmd.Context(), repo, cursor)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error parsing registry: %v\n", err)
-			os.Exit(1)
+			return err
 		}
-
-		ctx := context.Background()
-		repos, err := remote.Catalog(ctx, reg, getOptions()...)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error fetching catalog: %v\n", err)
-			os.Exit(1)
+		for _, item := range page.Items {
+			fmt.Fprintln(cmd.OutOrStdout(), item)
 		}
-
-		for _, repo := range repos {
-			fmt.Println(repo)
+		cursor = page.Next
+		if cursor == "" {
+			return nil
 		}
-	},
+	}
 }
 
 func init() {
-	rootCmd.AddCommand(lsCmd)
+	rootCmd.AddCommand(&cobra.Command{
+		Use:   "ls",
+		Short: "List repositories",
+		Args:  cobra.NoArgs,
+		RunE:  func(cmd *cobra.Command, args []string) error { return list(cmd, "") },
+	})
 }
