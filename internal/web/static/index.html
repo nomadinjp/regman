@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Regman · Registry 管理</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="logo" aria-hidden="true">▤</span> Regman
+      </div>
+      <span class="endpoint" id="endpoint"></span
+      ><button id="logout" hidden>退出登录</button>
+    </header>
+    <div id="notice" role="status" hidden></div>
+    <main id="login" hidden>
+      <form class="login-card" id="credentials">
+        <span class="logo" aria-hidden="true">▤</span>
+        <h1>登录 Registry</h1>
+        <p id="loginHost"></p>
+        <label
+          >用户名<input
+            name="username"
+            autocomplete="username"
+            required
+            autofocus /></label
+        ><label
+          >密码<input
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required /></label
+        ><button class="primary">登录</button>
+        <small>在此浏览器保持登录 8 小时</small>
+      </form>
+    </main>
+    <main id="workspace" hidden>
+      <aside>
+        <h2>仓库 <span class="count" id="repoCount"></span></h2>
+        <input
+          type="search"
+          aria-label="筛选仓库"
+          id="repoFilter"
+          placeholder="筛选仓库"
+        />
+        <nav aria-label="仓库" id="repos"></nav>
+      </aside>
+      <section class="panel">
+        <div class="heading">
+          <div>
+            <small>当前仓库</small>
+            <h1 id="repoTitle">请选择仓库</h1>
+          </div>
+          <button id="refresh">刷新</button>
+        </div>
+        <div class="toolbar">
+          <h2>镜像标签</h2>
+          <input
+            type="search"
+            id="filter"
+            aria-label="筛选标签"
+            placeholder="筛选标签"
+          />
+        </div>
+        <div class="actions">
+          <span id="selection" aria-live="polite"></span
+          ><button id="selectMatches" class="text">选择全部匹配</button
+          ><button id="clear" class="text">清空</button
+          ><button id="preview" class="danger">预览删除</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th class="check">
+                <input
+                  id="selectPage"
+                  type="checkbox"
+                  aria-label="选择本页标签"
+                />
+              </th>
+              <th>标签名</th>
+              <th title="镜像元数据记录的创建时间，使用浏览器本地时区">
+                镜像创建时间
+              </th>
+              <th class="end">详情</th>
+            </tr>
+          </thead>
+          <tbody id="tags"></tbody>
+        </table>
+        <footer>
+          <span id="pageInfo"></span><button id="prev">上一页</button
+          ><button id="next">下一页</button>
+        </footer>
+        <button id="showJob" hidden>查看最近删除任务</button>
+      </section>
+    </main>
+    <dialog id="dialog">
+      <div class="modalhead">
+        <h2 id="dialogTitle"></h2>
+        <button id="close" aria-label="关闭">关闭</button>
+      </div>
+      <p id="dialogInfo" aria-live="polite"></p>
+      <div id="details"></div>
+      <div class="modalactions">
+        <button id="retry" hidden>重新预览待处理项</button
+        ><button id="cancelJob" hidden>取消剩余任务</button
+        ><button id="confirm" class="danger" hidden>确认删除</button>
+      </div>
+    </dialog>
+  </body>
+</html>
